@@ -1,4 +1,4 @@
-FROM nvcr.io/nvidia/cuda:12.8.1-cudnn-devel-ubuntu24.04
+FROM vllm:r36.4.tegra-aarch64-cu126-22.04-cudnn
 ARG DEBIAN_FRONTEND=noninteractive
 
 RUN mkdir -p /puffertank
@@ -11,19 +11,32 @@ RUN apt update && apt install -y git curl
 ENV READTHEDOCS=True
 
 # PufferLib
-RUN git clone https://github.com/pufferai/pufferlib --branch 3.0
+RUN git clone https://github.com/pufferai/pufferlib --branch 3.0 --depth=10
 
 # Make CUDA available during build process for kernels
 ENV TORCH_CUDA_ARCH_LIST=Turing 
 
 # PyTorch and Jax
-RUN curl -LsSf https://astral.sh/uv/install.sh | sh \
-    && . $HOME/.local/bin/env \
-    && uv venv --python 3.12 --prompt 🐡 venv \
+ENV UV_INDEX_URL=https://mirrors.ustc.edu.cn/pypi/simple
+ENV PIP_INDEX_URL=https://mirrors.ustc.edu.cn/pypi/simple
+ENV UV_INSTALLER_GITHUB_BASE_URL=https://ghfast.top/https://github.com
+# RUN curl -LsSf https://astral.sh/uv/install.sh | sh -s -- --verbose
+RUN curl --proto '=https' --tlsv1.2 -LsSf https://github.com/astral-sh/uv/releases/download/0.8.15/uv-installer.sh | sh
+RUN . $HOME/.local/bin/env \
+    && uv venv --python 3.12 --prompt 🐡 venv
+RUN . $HOME/.local/bin/env \
     && . venv/bin/activate \
-    && uv pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128 \
-    && uv pip install jax[cuda12] \
-    && uv pip install -e pufferlib[train] --no-build-isolation
+    && uv pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu126
+RUN . $HOME/.local/bin/env \
+    && . venv/bin/activate \
+    && uv pip install jax[cuda12]
+
+RUN apt install -y sudo && touch ~/.sudo_as_admin_successful
+RUN echo -e "setw -g mode-keys vi\nset -g status-keys vi" > ~/.tmux.conf
+RUN . $HOME/.local/bin/env \
+    && . venv/bin/activate \
+    && sed -i 's/+ c_extension_paths +/+/g' pufferlib/setup.py \
+    && NO_OCEAN=1 uv pip install -e pufferlib[train] --no-build-isolation
 
 # Must install after pufferlib (Docker quirk with TORCH_CUDA_ARCH)
 RUN apt install -y \
@@ -40,25 +53,13 @@ RUN . $HOME/.local/bin/env \
     glfw==2.7
 
 # CARBS hyperparam sweeps
-RUN git clone https://github.com/pufferai/carbs \
+RUN git clone --branch main --depth=10 https://github.com/pufferai/carbs \
     && . $HOME/.local/bin/env \
     && . venv/bin/activate \
     && uv pip install -e carbs
 
-# Neovim (btw)
-RUN . $HOME/.local/bin/env \
-    && . venv/bin/activate \
-    && apt install -y ninja-build gettext cmake unzip curl  \
-    && git clone --single-branch --depth=1 https://github.com/neovim/neovim \
-    && cd neovim \
-    && make CMAKE_BUILD_TYPE=Release \
-    && make install \
-    && ln -s /usr/local/bin/nvim /usr/bin/nvim \
-    && . $HOME/.local/bin/env \
-    && uv pip install pynvim \
-    && sh -c 'curl -fLo "${XDG_DATA_HOME:-$HOME/.local/share}"/nvim/site/autoload/plug.vim --create-dirs https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim'
-# My personal config
-COPY init.vim /root/.config/nvim/init.vim
+RUN apt install --no-install-recommends -y vim
+COPY init.vim /root/.vimrc
 
 # Run on container startup
 COPY entrypoint.sh /root/entrypoint.sh
@@ -67,7 +68,7 @@ ENTRYPOINT ["/root/entrypoint.sh"]
 
 # Bashrc
 RUN echo "export PS1=$''" >> ~/.bashrc \
- && echo "alias vim='/usr/bin/nvim'" >> ~/.bashrc \ 
+ && echo "export EDITOR=vim" >> ~/.bashrc \
  && echo "alias diff='diff --color --palette=':ad=36:de=31:ln=33''" >> ~/.bashrc \
  && echo "alias pip='uv pip'" >> ~/.bashrc \
  && echo ". /puffertank/venv/bin/activate" >> ~/.bashrc \

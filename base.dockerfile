@@ -1,4 +1,4 @@
-FROM nvcr.io/nvidia/cuda:12.4.0-devel-ubuntu22.04
+FROM vllm:r36.4.tegra-aarch64-cu126-22.04-cudnn
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -23,7 +23,7 @@ RUN update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 1
 
 # PyTorch
 RUN python3.12 -m pip install --upgrade pip
-RUN pip3 install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu124
+RUN pip3 install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu126
 
 #JAX
 RUN pip3 install jax[cuda12]
